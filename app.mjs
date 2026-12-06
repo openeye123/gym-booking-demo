@@ -202,12 +202,12 @@ function renderSlots(now) {
     button.className = "slot-action";
     const ownBooking = activeBookingFor(selectedDate, slot.id);
     const full = availability[selectedDate].remaining <= 0 || availability[selectedDate].fullSlots.includes(slot.id);
-    const past = slotDateTime(selectedDate, slot.start) <= now;
+    const ended = slotDateTime(selectedDate, slot.end) <= now;
     if (ownBooking) {
       button.classList.add("is-booked");
       button.textContent = "已约";
       button.disabled = true;
-    } else if (past) {
+    } else if (ended) {
       button.classList.add("is-past");
       button.textContent = "无法选择";
       button.disabled = true;
@@ -228,7 +228,7 @@ function renderSlots(now) {
 
 function bookSlot(date, slot) {
   const now = new Date();
-  if (!upcomingDates(now).some((item) => dateKey(item) === date) || slotDateTime(date, slot.start) <= now) {
+  if (!upcomingDates(now).some((item) => dateKey(item) === date) || slotDateTime(date, slot.end) <= now) {
     renderAll();
     showToast("该时段已过期，请选择其他日期或时段。");
     return;

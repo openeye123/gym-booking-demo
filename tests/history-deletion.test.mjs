@@ -28,7 +28,7 @@ class Element {
   scrollIntoView() {}
 }
 
-function setup(savedStorage) {
+function setup(savedStorage, getNow = Date.now) {
   const records = [
     { id: "past", date: "2000-01-01", slotId: "10:00", status: "active" },
     { id: "cancelled", date: "2099-01-01", slotId: "12:30", status: "cancelled" },
@@ -43,8 +43,12 @@ function setup(savedStorage) {
     if (!elements.has(selector)) elements.set(selector, new Element());
     return elements.get(selector);
   };
+  class AppDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [getNow()])); }
+    static now() { return getNow(); }
+  }
   const context = vm.createContext({
-    ...dates, Date, Set, Math, Number, JSON, Object, String,
+    ...dates, Date: AppDate, Set, Math, Number, JSON, Object, String,
     document: { querySelector: element, createElement: () => new Element(), addEventListener() {} },
     window: { addEventListener() {} },
     localStorage: {
@@ -63,6 +67,48 @@ function setup(savedStorage) {
     failWrite: () => { failWrite = true; },
   };
 }
+
+test("a session that has started remains bookable until it ends", () => {
+  const now = new Date(2026, 11, 6, 20, 30);
+  const date = dates.dateKey(now);
+  const storage = new Map([[AVAILABILITY_KEY, JSON.stringify({ [date]: { remaining: 2, fullSlots: [] } })]]);
+  const app = setup(storage, () => now.getTime());
+  const rows = app.element("#slot-list").children;
+  const previousSlotButton = rows.at(-2).children[1].children[0];
+  const currentSlotButton = rows.at(-1).children[1].children[0];
+
+  assert.equal(previousSlotButton.textContent, "无法选择");
+  assert.equal(previousSlotButton.disabled, true);
+  assert.equal(currentSlotButton.textContent, "可预约");
+  assert.notEqual(currentSlotButton.disabled, true);
+  currentSlotButton.fire("click");
+
+  const [booking] = app.records();
+  assert.equal(booking.date, date);
+  assert.equal(booking.slotId, "20:00");
+  assert.equal(booking.status, "active");
+  assert.equal(app.element("#active-reservations").children.length, 1);
+  assert.equal(JSON.parse(storage.get(AVAILABILITY_KEY))[date].remaining, 1);
+});
+
+test("booking is rejected at the session end even from a stale button", () => {
+  const now = new Date(2026, 11, 6, 19, 59);
+  const date = dates.dateKey(now);
+  const storage = new Map([[AVAILABILITY_KEY, JSON.stringify({ [date]: { remaining: 2, fullSlots: [] } })]]);
+  const app = setup(storage, () => now.getTime());
+  const currentSlotButton = () => app.element("#slot-list").children.at(-1).children[1].children[0];
+  const staleButton = currentSlotButton();
+  assert.equal(staleButton.textContent, "可预约");
+
+  now.setHours(22, 0);
+  staleButton.fire("click");
+
+  assert.match(app.element("#toast").textContent, /已过期/);
+  assert.equal(currentSlotButton().textContent, "无法选择");
+  assert.equal(currentSlotButton().disabled, true);
+  assert.equal(storage.has(STORAGE_KEY), false);
+  assert.equal(JSON.parse(storage.get(AVAILABILITY_KEY))[date].remaining, 2);
+});
 
 test("single deletion persists, preserves other bookings and quotas after reload", () => {
   const app = setup();
